@@ -43,6 +43,49 @@ func waitForNetworkingFixtureResource(ctx context.Context, get func(context.Cont
 	}, time.Minute, time.Second).Should(Succeed())
 }
 
+func addSubnetHoldFinalizer(ctx context.Context, subnets privatev1.SubnetsClient, id string) error {
+	const maxAttempts = 5
+	const retryDelay = 50 * time.Millisecond
+	const holdFinalizer = "test.osac.openshift.io/hold"
+
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		response, err := subnets.Get(ctx, privatev1.SubnetsGetRequest_builder{Id: id}.Build())
+		if err != nil {
+			return fmt.Errorf("get Subnet %q before adding hold finalizer: %w", id, err)
+		}
+
+		metadata := response.GetObject().GetMetadata()
+		if slices.Contains(metadata.GetFinalizers(), holdFinalizer) {
+			return nil
+		}
+		metadata.SetFinalizers(append(metadata.GetFinalizers(), holdFinalizer))
+
+		_, err = subnets.Update(ctx, privatev1.SubnetsUpdateRequest_builder{
+			Object:     response.GetObject(),
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"metadata.finalizers"}},
+		}.Build())
+		if err == nil {
+			return nil
+		}
+		if grpcstatus.Code(err) != grpccodes.Aborted {
+			return fmt.Errorf("update Subnet %q hold finalizer: %w", id, err)
+		}
+		if attempt == maxAttempts-1 {
+			return fmt.Errorf("update Subnet %q hold finalizer after %d attempts: %w", id, maxAttempts, err)
+		}
+
+		timer := time.NewTimer(retryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("retry Subnet %q hold finalizer after version conflict: %w", id, ctx.Err())
+		case <-timer.C:
+		}
+	}
+
+	return nil
+}
+
 func cleanupNetworkFixtureResource(
 	ctx context.Context,
 	deleteResource func(context.Context) error,

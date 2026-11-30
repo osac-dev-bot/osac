@@ -458,24 +458,8 @@ var _ = Describe("Cluster with ClusterNetworkAttachment", func() {
 				Expect(cleanupSubnetFixture(cleanupCtx, subnets, id)).To(Succeed())
 			})
 			if state == "deleting" {
-				response, err := subnets.Get(ctx, privatev1.SubnetsGetRequest_builder{Id: id}.Build())
+				err := addSubnetHoldFinalizer(ctx, subnets, id)
 				Expect(err).NotTo(HaveOccurred())
-				metadata := response.GetObject().GetMetadata()
-				hasHoldFinalizer := false
-				for _, finalizer := range metadata.GetFinalizers() {
-					if finalizer == "test.osac.openshift.io/hold" {
-						hasHoldFinalizer = true
-						break
-					}
-				}
-				if !hasHoldFinalizer {
-					metadata.SetFinalizers(append(metadata.GetFinalizers(), "test.osac.openshift.io/hold"))
-					_, err = subnets.Update(ctx, privatev1.SubnetsUpdateRequest_builder{
-						Object:     response.GetObject(),
-						UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"metadata.finalizers"}},
-					}.Build())
-					Expect(err).NotTo(HaveOccurred())
-				}
 			}
 			switch state {
 			case "ready":
