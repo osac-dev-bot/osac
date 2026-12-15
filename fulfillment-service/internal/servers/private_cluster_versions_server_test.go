@@ -188,6 +188,38 @@ var _ = Describe("Private cluster versions server", func() {
 			Expect(object.GetSpec().GetEnabled()).To(BeTrue())
 		})
 
+		DescribeTable("Reports duplicate spec.version as a field-specific conflict",
+			func(duplicateName string) {
+				const version = "4.22.2"
+				createCV("existing-version", version)
+
+				object := privatev1.ClusterVersion_builder{
+					Spec: privatev1.ClusterVersionSpec_builder{
+						Version: version,
+						Image:   "quay.io/ocp:" + version,
+					}.Build(),
+				}
+				if duplicateName != "" {
+					object.Metadata = privatev1.Metadata_builder{Name: duplicateName}.Build()
+				}
+				_, err := server.Create(ctx, privatev1.ClusterVersionsCreateRequest_builder{
+					Object: object.Build(),
+				}.Build())
+
+				Expect(err).To(HaveOccurred())
+				status, ok := grpcstatus.FromError(err)
+				Expect(ok).To(BeTrue())
+				Expect(status.Code()).To(Equal(grpccodes.AlreadyExists))
+				Expect(status.Message()).To(ContainSubstring("spec.version"))
+				Expect(status.Message()).NotTo(ContainSubstring("identifier"))
+				Expect(status.Message()).NotTo(ContainSubstring("existing-version"))
+				Expect(status.Message()).NotTo(ContainSubstring("new-version-name"))
+				Expect(status.Message()).NotTo(ContainSubstring("4-22-2-"))
+			},
+			Entry("when the caller supplies a different name", "new-version-name"),
+			Entry("when the name is generated", ""),
+		)
+
 		It("Lists objects", func() {
 			const count = 10
 			for i := range count {

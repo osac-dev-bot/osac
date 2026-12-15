@@ -208,6 +208,13 @@ func (r *CreateRequest[O]) translateError(ctx context.Context, id, tenant, proje
 	}
 	switch pgErr.Code {
 	case pgerrcode.UniqueViolation:
+		if pgErr.ConstraintName == "cluster_versions_unique_spec_version" {
+			return &ErrAlreadyExists{
+				Kind:           r.dao.kind,
+				Reason:         "cluster version with spec.version already exists",
+				ConstraintName: pgErr.ConstraintName,
+			}
+		}
 		return &ErrAlreadyExists{
 			Kind:           r.dao.kind,
 			ID:             id,
